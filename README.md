@@ -202,3 +202,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File .\Android-WiFi-Cont
 ## 开源许可
 
 本项目原创 Windows 源代码采用 [MPL-2.0](LICENSE)，原创文档文字与说明性流程图采用 [CC BY 4.0](CONTENT-LICENSE)。设备实机截图、产品标识及第三方材料不在内容授权范围内。scrcpy 与 Android SDK Platform-Tools 由用户从官方渠道单独下载，本项目不随包分发这些组件；其授权见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+本授权适用于当前源码修订，不追溯授予此前未附带许可证的历史 Tag 或归档副本。
