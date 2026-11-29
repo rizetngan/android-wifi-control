@@ -110,3 +110,5 @@ Windows PowerShell 5.1 / WPF. Run `tests/Test-Core.ps1` for parser tests and `An
 ## License
 
 First-party source code is licensed under [MPL-2.0](LICENSE). Original documentation text and explanatory diagrams are licensed under [CC BY 4.0](CONTENT-LICENSE). Device screenshots, product marks and third-party materials are excluded. scrcpy and Android SDK Platform-Tools are downloaded separately by the user and remain under their upstream terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This license applies to the current source revision and does not retroactively license earlier tags or archives that did not include a license.
