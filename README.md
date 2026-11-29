@@ -6,7 +6,7 @@
 
 无线配对 · 自动发现 · 多设备管理 · scrcpy 投屏与键鼠控制
 
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-blue)](#兼容性) [![Release](https://img.shields.io/github/v/release/rizetngan/android-wifi-control?label=release)](https://github.com/rizetngan/android-wifi-control/releases/latest) ![PowerShell](https://img.shields.io/badge/PowerShell-WPF-5376A5)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-blue)](#兼容性) [![Release](https://img.shields.io/github/v/release/rizetngan/android-wifi-control?label=release)](https://github.com/rizetngan/android-wifi-control/releases/latest) ![PowerShell](https://img.shields.io/badge/PowerShell-WPF-5376A5) [![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
 
 简体中文 · [English](README.en.md)
 
@@ -197,3 +197,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File .\Android-WiFi-Cont
 本项目独立开发与维护，不是任何手机厂商或上述项目的官方产品；第三方程序由用户从其官方渠道安装，分别遵循对应许可。
 
 [问题反馈](https://github.com/rizetngan/android-wifi-control/issues)
+
+
+## 开源许可
+
+本项目原创 Windows 源代码采用 [MPL-2.0](LICENSE)，原创文档文字与说明性流程图采用 [CC BY 4.0](CONTENT-LICENSE)。设备实机截图、产品标识及第三方材料不在内容授权范围内。scrcpy 与 Android SDK Platform-Tools 由用户从官方渠道单独下载，本项目不随包分发这些组件；其授权见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
