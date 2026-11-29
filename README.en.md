@@ -60,7 +60,7 @@ No project account or cloud relay is required for normal local control. Mirrorin
 
 **v2.1.0 — official Windows release**
 
-[Windows ZIP](https://github.com/rizetngan/android-wifi-control/releases/download/v2.1.0/Android-WiFi-Control-v2.1.0-Windows.zip) · [Release notes](https://github.com/rizetngan/android-wifi-control/releases/tag/v2.1.0) · [SHA256SUMS](https://github.com/rizetngan/android-wifi-control/releases/download/v2.1.0/SHA256SUMS.txt)
+[Windows ZIP](https://github.com/rizetngan/android-wifi-control/releases/download/v2.2.0/Android-WiFi-Control-v2.2.0-Windows.zip) · [Release notes](https://github.com/rizetngan/android-wifi-control/releases/tag/v2.2.0) · [SHA256SUMS](https://github.com/rizetngan/android-wifi-control/releases/download/v2.2.0/SHA256SUMS.txt)
 
 This is a PowerShell/WPF launcher package, not a standalone EXE. Download [official scrcpy](https://github.com/Genymobile/scrcpy/releases) separately, extract both packages, launch `Start-AndroidControl.bat`, and select the directory containing adb.exe and scrcpy.exe.
 
@@ -112,3 +112,5 @@ Windows PowerShell 5.1 / WPF. Run `tests/Test-Core.ps1` for parser tests and `An
 First-party source code is licensed under [MPL-2.0](LICENSE). Original documentation text and explanatory diagrams are licensed under [CC BY 4.0](CONTENT-LICENSE). Device screenshots, product marks and third-party materials are excluded. scrcpy and Android SDK Platform-Tools are downloaded separately by the user and remain under their upstream terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 This license applies to the current source revision and does not retroactively license earlier tags or archives that did not include a license.
+
+> **Update-enabled v2.2.0**: automatic release checks at startup and every six hours; confirm updates using the platform-specific flow.

@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Windows.Forms
 Import-Module (Join-Path $PSScriptRoot 'AndroidControl.psm1') -Force -DisableNameChecking
 $root=$PSScriptRoot
-$appVersion=[version]'2.1.0'
+$appVersion=[version]'2.2.0'
 $local=Join-Path $root 'android.local.json'
 $settings=[ordered]@{scrcpyDir='';devices=@();autoReconnect=$true;keyboardMode='uhid'}
 if(Test-Path $local){$c=Get-Content $local -Raw -Encoding UTF8|ConvertFrom-Json;$settings.scrcpyDir=$c.scrcpyDir;$settings.devices=@($c.devices);$settings.autoReconnect=[bool]$c.autoReconnect;if($c.PSObject.Properties['keyboardMode']){$settings.keyboardMode=Get-KeyboardMode $c.keyboardMode}}

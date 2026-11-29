@@ -96,7 +96,7 @@ Android WiFi Control 由 [rizetngan](https://github.com/rizetngan) 维护，基�
 
 **v2.1.0 正式发行版** · Windows · Windows PowerShell 5.1 / WPF
 
-**[下载 Windows ZIP](https://github.com/rizetngan/android-wifi-control/releases/download/v2.1.0/Android-WiFi-Control-v2.1.0-Windows.zip)** · [发布说明](https://github.com/rizetngan/android-wifi-control/releases/tag/v2.1.0) · [SHA-256 校验](https://github.com/rizetngan/android-wifi-control/releases/download/v2.1.0/SHA256SUMS.txt) · [全部版本](https://github.com/rizetngan/android-wifi-control/releases)
+**[下载 Windows ZIP](https://github.com/rizetngan/android-wifi-control/releases/download/v2.2.0/Android-WiFi-Control-v2.2.0-Windows.zip)** · [发布说明](https://github.com/rizetngan/android-wifi-control/releases/tag/v2.2.0) · [SHA-256 校验](https://github.com/rizetngan/android-wifi-control/releases/download/v2.2.0/SHA256SUMS.txt) · [全部版本](https://github.com/rizetngan/android-wifi-control/releases)
 
 发行包包含图形化启动器、ADB 连接模块、投屏侧边工具栏及桌面快捷方式脚本，不需要编译或安装开发工具。它不是独立 EXE 安装器；需另外下载 [官方 scrcpy Windows 发行包](https://github.com/Genymobile/scrcpy/releases)，并在首次启动时选择包含 adb.exe 和 scrcpy.exe 的目录。
 
@@ -209,3 +209,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File .\Android-WiFi-Cont
 ## Automatic update
 
 The app checks the latest stable release while idle. Confirm the update to install the verified package after exiting the app; device configuration is preserved. Future release ZIPs must include Update-AndroidControl.ps1 at the root, copied from scripts/install-windows.ps1, and the application version must match the release tag.
+
+> **?????? v2.2.0**???????? 6 ??????????????????????
