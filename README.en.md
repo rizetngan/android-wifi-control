@@ -14,6 +14,8 @@ Wireless pairing · Device discovery · Multiple devices · scrcpy control
 
 </div>
 
+<p align="center"><img src="docs/media/control-overview.svg" width="100%" alt="Windows computer controlling Android devices through ADB and scrcpy"></p>
+
 <p align="center"><img src="docs/media/windows-device-manager.png" width="88%" alt="Actual v2.0.0 Windows UI with an authorized Honor tablet"><br><sub>Live WPF UI, Honor V8 Pro / Android 14, TLS connected; identifiers masked.</sub></p>
 
 Android WiFi Control is maintained by [rizetngan](https://github.com/rizetngan). It uses ADB and official scrcpy to let a Windows PC control Android phones and tablets over Wi-Fi or USB, with screen mirroring, mouse and keyboard input, simplified pairing and reconnection.
