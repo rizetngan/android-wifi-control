@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Windows.Forms
 Import-Module (Join-Path $PSScriptRoot 'AndroidControl.psm1') -Force -DisableNameChecking
 $root=$PSScriptRoot
+$appVersion=[version]'2.1.0'
 $local=Join-Path $root 'android.local.json'
 $settings=[ordered]@{scrcpyDir='';devices=@();autoReconnect=$true;keyboardMode='uhid'}
 if(Test-Path $local){$c=Get-Content $local -Raw -Encoding UTF8|ConvertFrom-Json;$settings.scrcpyDir=$c.scrcpyDir;$settings.devices=@($c.devices);$settings.autoReconnect=[bool]$c.autoReconnect;if($c.PSObject.Properties['keyboardMode']){$settings.keyboardMode=Get-KeyboardMode $c.keyboardMode}}
@@ -113,5 +114,40 @@ if($IntegrationTest){
  })
  $watch.Start()
 }
+# Release checks use a separate job; the device scan timer remains independent.
+$script:updateJob=$null
+$script:updateSeen=''
+$script:updateNext=[DateTime]::UtcNow.AddSeconds(10)
+$script:pendingUpdate=$null
+$updateTimer=New-Object Windows.Threading.DispatcherTimer
+$updateTimer.Interval=[TimeSpan]::FromSeconds(3)
+$updateTimer.Add_Tick({
+ if($script:updateJob -and $script:updateJob.State -in @('Completed','Failed','Stopped')){
+  try{
+   $candidate=Receive-Job $script:updateJob -ErrorAction Stop
+   if($candidate -and [version]$candidate -gt $appVersion -and $candidate -ne $script:updateSeen){$script:pendingUpdate=$candidate}
+  }catch{}finally{Remove-Job $script:updateJob -Force;$script:updateJob=$null}
+ }
+ if(!$script:updateJob -and [DateTime]::UtcNow -ge $script:updateNext){
+  $script:updateNext=[DateTime]::UtcNow.AddHours(6)
+  $script:updateJob=Start-Job {
+   $r=Invoke-RestMethod -Uri 'https://api.github.com/repos/rizetngan/android-wifi-control/releases/latest' -Headers @{'User-Agent'='AndroidWiFiControl'} -TimeoutSec 15
+   if(!$r.draft -and !$r.prerelease -and $r.tag_name -match '^v\d+\.\d+\.\d+$' -and @($r.assets|Where-Object name -eq ('Android-WiFi-Control-'+$r.tag_name+'-Windows.zip')).Count -eq 1 -and @($r.assets|Where-Object name -eq 'SHA256SUMS.txt').Count -eq 1){$r.tag_name.Substring(1)}
+  }
+ }
+ if($script:pendingUpdate -and !$script:busy -and !(Get-Process scrcpy -ErrorAction SilentlyContinue)){
+  $v=$script:pendingUpdate;$script:pendingUpdate=$null;$script:updateSeen=$v
+  $installer=Join-Path $root 'Update-AndroidControl.ps1'
+  if([System.Windows.MessageBox]::Show($win,"Version $v is available. Install now? Your devices and settings are preserved.",'Software update','YesNo','Information') -eq 'Yes'){
+   if(!(Test-Path -LiteralPath $installer)){Start-Process ('https://github.com/rizetngan/android-wifi-control/releases/tag/v'+$v);return}
+   $helper=Join-Path $env:TEMP ('AndroidControl-Update-'+[guid]::NewGuid().ToString('N')+'.ps1')
+   Copy-Item -LiteralPath $installer -Destination $helper
+   Start-Process powershell.exe -ArgumentList @('-NoProfile','-File',('"'+$helper+'"'),'-InstallDir',('"'+$root+'"'),'-Version',$v,'-WaitForPid',$PID)
+   $win.Close()
+  }
+ }
+})
+$win.Add_Closed({$updateTimer.Stop();if($script:updateJob){Remove-Job $script:updateJob -Force -ErrorAction SilentlyContinue}})
+if(!$IntegrationTest){$updateTimer.Start()}
 $timer.Start();$null=$win.ShowDialog()
 if($IntegrationTest){if(!$script:integrationPassed){throw 'GUI integration failed'};Write-Output 'GUI refresh and dedup PASS'}

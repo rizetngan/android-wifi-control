@@ -1,12 +1,16 @@
-﻿param(
+param(
  [switch]$DownloadOnly,
  [string]$InstallDir=(Join-Path $env:LOCALAPPDATA 'Programs\AndroidWiFiControl'),
- [switch]$NoLaunch
+ [switch]$NoLaunch,
+ [string]$Version,
+ [int]$WaitForPid
 )
 $ErrorActionPreference='Stop'
 [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $headers=@{'User-Agent'='AndroidWiFiControlInstaller';'Accept'='application/vnd.github+json'}
-$release=Invoke-RestMethod -Uri 'https://api.github.com/repos/rizetngan/android-wifi-control/releases/latest' -Headers $headers
+if($Version -and $Version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version.'}
+$releaseUrl=if($Version){'https://api.github.com/repos/rizetngan/android-wifi-control/releases/tags/v'+$Version}else{'https://api.github.com/repos/rizetngan/android-wifi-control/releases/latest'}
+$release=Invoke-RestMethod -Uri $releaseUrl -Headers $headers -TimeoutSec 30
 if($release.draft -or $release.prerelease -or $release.tag_name -notmatch '^v\d+\.\d+\.\d+$'){throw 'No stable release found.'}
 $name='Android-WiFi-Control-'+$release.tag_name+'-Windows.zip'
 $asset=@($release.assets|Where-Object name -eq $name)
@@ -31,10 +35,16 @@ try{
  $files=@('Android-WiFi-Control.ps1','AndroidControl.psm1','Install-AndroidShortcut.ps1','Start-AndroidControl.bat','README.md')
  if([version]$release.tag_name.TrimStart('v') -ge [version]'2.1.0'){$files+= 'Scrcpy-Session.ps1'}
  foreach($file in $files){if(!(Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)){throw ('Missing package file: '+$file)}}
+ if($WaitForPid){Wait-Process -Id $WaitForPid -Timeout 45 -ErrorAction SilentlyContinue;if(Get-Process -Id $WaitForPid -ErrorAction SilentlyContinue){throw 'Application did not exit.'}}
+ if(Test-Path -LiteralPath (Join-Path $stage 'Update-AndroidControl.ps1')){$files+='Update-AndroidControl.ps1'}
  $running=@(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object {$_.ProcessId -ne $PID -and $_.CommandLine -match 'Android-WiFi-Control\.ps1'})
  if($running.Count){throw 'Close Android WiFi Control before installing or updating. No running application was stopped.'}
  New-Item -ItemType Directory -Force -Path $InstallDir|Out-Null
- foreach($file in $files){Copy-Item -LiteralPath (Join-Path $stage $file) -Destination (Join-Path $InstallDir $file) -Force}
+ $backup=Join-Path $temp 'backup';New-Item -ItemType Directory -Path $backup|Out-Null
+ $existing=@()
+ foreach($file in $files){if(Test-Path -LiteralPath (Join-Path $InstallDir $file)){$existing+=$file;Copy-Item -LiteralPath (Join-Path $InstallDir $file) -Destination $backup}}
+ try{foreach($file in $files){Copy-Item -LiteralPath (Join-Path $stage $file) -Destination (Join-Path $InstallDir $file) -Force}}
+ catch{foreach($file in $files){if($file -in $existing){Copy-Item -LiteralPath (Join-Path $backup $file) -Destination (Join-Path $InstallDir $file) -Force}else{Remove-Item -LiteralPath (Join-Path $InstallDir $file) -ErrorAction SilentlyContinue}};throw}
  if(Test-Path -LiteralPath (Join-Path $stage 'README.en.md')){Copy-Item -LiteralPath (Join-Path $stage 'README.en.md') -Destination $InstallDir -Force}
  if(Test-Path -LiteralPath (Join-Path $stage 'docs\media')){New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'docs')|Out-Null; Copy-Item -LiteralPath (Join-Path $stage 'docs\media') -Destination (Join-Path $InstallDir 'docs') -Recurse -Force}
  & (Join-Path $InstallDir 'Install-AndroidShortcut.ps1')
