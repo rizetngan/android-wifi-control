@@ -6,7 +6,7 @@
 
 Wireless pairing · Device discovery · Multiple devices · scrcpy control
 
-[![Release](https://img.shields.io/github/v/release/rizetngan/android-wifi-control?label=release)](https://github.com/rizetngan/android-wifi-control/releases/latest)
+[![Release](https://img.shields.io/github/v/release/rizetngan/android-wifi-control?label=release)](https://github.com/rizetngan/android-wifi-control/releases/latest) [![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
 
 [简体中文](README.md) · English
 
@@ -105,3 +105,8 @@ Windows PowerShell 5.1 / WPF. Run `tests/Test-Core.ps1` for parser tests and `An
 [Genymobile/scrcpy](https://github.com/Genymobile/scrcpy), [Android ADB](https://developer.android.com/tools/adb), [Wireless ADB Keeper](https://github.com/MBanucu/wireless-adb-keeper), Termux, Termux:Boot and Shizuku. Third-party tools are installed separately under their own terms. This is an independent project.
 
 [Report an issue](https://github.com/rizetngan/android-wifi-control/issues)
+
+
+## License
+
+First-party source code is licensed under [MPL-2.0](LICENSE). Original documentation text and explanatory diagrams are licensed under [CC BY 4.0](CONTENT-LICENSE). Device screenshots, product marks and third-party materials are excluded. scrcpy and Android SDK Platform-Tools are downloaded separately by the user and remain under their upstream terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
