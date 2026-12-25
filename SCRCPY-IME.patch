@@ -1,0 +1,155 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/control/Controller.java b/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
+index 55d6e11..516ec21 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
++++ b/server/src/main/java/com/genymobile/scrcpy/control/Controller.java
+@@ -98,6 +98,10 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+     private final KeyCharacterMap charMap = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
+ 
+     private final AtomicBoolean isSettingClipboard = new AtomicBoolean();
++    // IME commits are temporary clipboard writes, not intentional copies back to the PC.
++    private final AtomicReference<String> imeClipboardEcho = new AtomicReference<>();
++    private final java.util.HashSet<Integer> handledClipboardKeys = new java.util.HashSet<>();
++    private boolean lastClipboardWriteSucceeded = true;
+ 
+     private final AtomicReference<DisplayData> displayData = new AtomicReference<>();
+     private final Object displayDataAvailable = new Object(); // condition variable
+@@ -153,6 +157,11 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+                     }
+                     String text = Device.getClipboardText();
+                     if (text != null) {
++                        String imeEcho = imeClipboardEcho.get();
++                        if (text.equals(imeEcho)) {
++                            return;
++                        }
++                        imeClipboardEcho.compareAndSet(imeEcho, null);
+                         DeviceMessage msg = DeviceMessage.createClipboard(text);
+                         sender.send(msg);
+                     }
+@@ -441,6 +450,42 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+     }
+ 
+     private boolean injectKeycode(int action, int keycode, int repeat, int metaState) {
++        // Windows editing shortcuts should use Android's dedicated edit keys,
++        // which also work in editors that ignore virtual CTRL combinations.
++        // Keep unrelated combinations, and shifted/Alt-modified shortcuts, native.
++        if (action == KeyEvent.ACTION_UP && handledClipboardKeys.remove(keycode)) {
++            return true;
++        }
++        if (Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0 && supportsInputEvents
++                && action == KeyEvent.ACTION_DOWN && KeyEvent.metaStateHasModifiers(metaState, KeyEvent.META_CTRL_ON)) {
++            int editKey = 0;
++            switch (keycode) {
++                case KeyEvent.KEYCODE_C:
++                    editKey = KeyEvent.KEYCODE_COPY;
++                    break;
++                case KeyEvent.KEYCODE_X:
++                    editKey = KeyEvent.KEYCODE_CUT;
++                    break;
++                case KeyEvent.KEYCODE_V:
++                    editKey = KeyEvent.KEYCODE_PASTE;
++                    break;
++                default:
++                    break;
++            }
++            if (editKey != 0) {
++                handledClipboardKeys.add(keycode);
++                if (repeat != 0) {
++                    return true;
++                }
++                if (editKey == KeyEvent.KEYCODE_PASTE && !lastClipboardWriteSucceeded) {
++                    // A failed PC clipboard synchronization must not paste stale content.
++                    lastClipboardWriteSucceeded = true;
++                    return false;
++                }
++                imeClipboardEcho.set(null);
++                return pressReleaseKeycode(editKey, Device.INJECT_MODE_WAIT_FOR_FINISH);
++            }
++        }
+         if (keepDisplayPowerOff && action == KeyEvent.ACTION_UP && (keycode == KeyEvent.KEYCODE_POWER || keycode == KeyEvent.KEYCODE_WAKEUP)) {
+             assert displayId != Device.DISPLAY_ID_NONE;
+             scheduleDisplayPowerOff(displayId);
+@@ -468,6 +513,35 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+     }
+ 
+     private int injectText(String text) {
++        // Android's virtual key map cannot represent arbitrary Unicode. The desktop
++        // client sends committed IME text, not the preedit/candidate string.
++        // Keep ASCII key events unchanged; paste the complete Unicode commit once.
++        if (Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0 && supportsInputEvents && containsUnicode(text)) {
++            if (getActionDisplayId() == Device.DISPLAY_ID_NONE) {
++                return 0;
++            }
++            boolean available;
++            imeClipboardEcho.set(text);
++            isSettingClipboard.set(true);
++            try {
++                available = Device.setClipboardText(text) || text.equals(Device.getClipboardText());
++            } finally {
++                isSettingClipboard.set(false);
++            }
++            // Never paste stale clipboard data on a failed clipboard write. Do
++            // not retry on an application that does not accept a paste action.
++            if (!available) {
++                imeClipboardEcho.compareAndSet(text, null);
++                Ln.w("Unicode input unavailable: device clipboard could not be set");
++                return 0;
++            }
++            // Serialize commits and editing key events with the control thread.
++            // Waiting for delivery prevents a later commit from overwriting the
++            // clipboard before the previous paste event is processed.
++            boolean delivered = pressReleaseKeycode(KeyEvent.KEYCODE_PASTE, Device.INJECT_MODE_WAIT_FOR_FINISH);
++            return delivered ? text.length() : 0;
++        }
++
+         int successCount = 0;
+         for (char c : text.toCharArray()) {
+             if (!injectChar(c)) {
+@@ -479,6 +553,15 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+         return successCount;
+     }
+ 
++    private static boolean containsUnicode(String text) {
++        for (int i = 0; i < text.length(); ++i) {
++            if (text.charAt(i) > 0x7f) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     private Pair<Point, Integer> getEventPointAndDisplayId(Position position) {
+         // it hides the field on purpose, to read it with atomic access
+         @SuppressWarnings("checkstyle:HiddenField")
+@@ -685,6 +768,7 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+     }
+ 
+     private void getClipboard(int copyKey) {
++        imeClipboardEcho.set(null);
+         // On Android >= 7, press the COPY or CUT key if requested
+         if (copyKey != ControlMessage.COPY_KEY_NONE && Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0 && supportsInputEvents) {
+             int key = copyKey == ControlMessage.COPY_KEY_COPY ? KeyEvent.KEYCODE_COPY : KeyEvent.KEYCODE_CUT;
+@@ -705,15 +789,21 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
+     }
+ 
+     private boolean setClipboard(String text, boolean paste, long sequence) {
++        imeClipboardEcho.set(null);
++        boolean ok;
+         isSettingClipboard.set(true);
+-        boolean ok = Device.setClipboardText(text);
+-        isSettingClipboard.set(false);
++        try {
++            ok = Device.setClipboardText(text);
++            lastClipboardWriteSucceeded = ok || text.equals(Device.getClipboardText());
++        } finally {
++            isSettingClipboard.set(false);
++        }
+         if (ok) {
+             Ln.i("Device clipboard set");
+         }
+ 
+         // On Android >= 7, also press the PASTE key if requested
+-        if (paste && Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0 && supportsInputEvents) {
++        if (paste && lastClipboardWriteSucceeded && Build.VERSION.SDK_INT >= AndroidVersions.API_24_ANDROID_7_0 && supportsInputEvents) {
+             pressReleaseKeycode(KeyEvent.KEYCODE_PASTE, Device.INJECT_MODE_ASYNC);
+         }
+ 

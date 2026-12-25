@@ -1,0 +1,91 @@
+param([string]$ScrcpyDir,[switch]$SmokeTest,[switch]$IntegrationTest,[switch]$VerifyOnly,[string]$TestExe,[string]$TestSums)
+$ErrorActionPreference='Stop'
+$version='3.0.0'
+$asset='Android-WiFi-Control-v3.0.0-Windows.exe'
+$expected='__EXE_SHA256__'
+$legacyHash='__LEGACY_SHA256__'
+$legacyBase64='__LEGACY_BASE64__'
+function Test-ReleaseExe([string]$Exe,[string]$Sums){
+ if(!(Test-Path -LiteralPath $Exe -PathType Leaf) -or !(Test-Path -LiteralPath $Sums -PathType Leaf)){throw 'Release files missing.'}
+ $pattern='^([a-fA-F0-9]{64})\s+\*?'+[regex]::Escape($asset)+'$'
+ $hashes=@(Get-Content -LiteralPath $Sums | ForEach-Object {if($_ -match $pattern){$Matches[1].ToLowerInvariant()}})
+ if($hashes.Count -ne 1 -or $hashes[0] -ne $expected -or (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected){throw 'SHA-256 verification failed.'}
+ return $true
+}
+function Assert-NoLink([string]$Path){
+ $dir=[IO.DirectoryInfo]::new([IO.Path]::GetFullPath($Path))
+ while($dir){
+  if($dir.Exists -and ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Existing directory link refused.'}
+  $dir=$dir.Parent
+ }
+}
+function Copy-LegacySettings{
+ $old=Join-Path $PSScriptRoot 'android.local.json'
+ if(!(Test-Path -LiteralPath $old -PathType Leaf)){return}
+ $data=Join-Path $env:LOCALAPPDATA 'AndroidWiFiControlSuite'
+ Assert-NoLink $data
+ $new=Join-Path $data 'android.local.json'
+ if(Test-Path -LiteralPath $new){return}
+ # Check only known legacy shape before copying exact bytes; source is never changed.
+ $c=Get-Content -LiteralPath $old -Raw -Encoding UTF8|ConvertFrom-Json
+ if(!$c.PSObject.Properties['devices'] -or !$c.PSObject.Properties['scrcpyDir'] -or !$c.PSObject.Properties['autoReconnect']){throw 'Legacy settings format unrecognized.'}
+ New-Item -ItemType Directory -Force -Path $data|Out-Null
+ $temp=Join-Path $data ('.legacy-migration-'+[guid]::NewGuid().ToString('N')+'.tmp')
+ try{
+  [IO.File]::Copy($old,$temp,$false)
+  try{[IO.File]::Move($temp,$new)}catch{if(!(Test-Path -LiteralPath $new -PathType Leaf)){throw}}
+ }finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue}}
+}
+function Open-LegacyFallback{
+ $oldScript=Join-Path $PSScriptRoot '.legacy-fallback-2.2.0.ps1'
+ if(!(Test-Path -LiteralPath $oldScript -PathType Leaf)){
+  $raw=[Convert]::FromBase64String($legacyBase64)
+  $h=[Security.Cryptography.SHA256]::Create();try{$actual=([BitConverter]::ToString($h.ComputeHash($raw))).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}
+  if($actual -ne $legacyHash){throw 'Legacy fallback integrity failure.'}
+  $stream=[IO.File]::Open($oldScript,[IO.FileMode]::CreateNew)
+  try{$stream.Write($raw,0,$raw.Length)}finally{$stream.Dispose()}
+ }
+ if((Get-FileHash -LiteralPath $oldScript -Algorithm SHA256).Hash.ToLowerInvariant() -ne $legacyHash){throw 'Legacy fallback file was changed. No files overwritten.'}
+ Start-Process powershell.exe -WorkingDirectory $PSScriptRoot -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-STA','-WindowStyle','Hidden','-File',('"'+$oldScript+'"'))
+}
+if($VerifyOnly){
+ if(!$TestExe -or !$TestSums){throw 'VerifyOnly requires explicit test files.'}
+ $null=Test-ReleaseExe $TestExe $TestSums
+ Write-Output 'Legacy bridge verification PASS';return
+}
+if($SmokeTest -or $IntegrationTest){throw 'Use the isolated new suite launcher for QA, not the release bridge.'}
+Add-Type -AssemblyName PresentationFramework
+[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$temp=''
+try{
+ $cache=Join-Path $env:LOCALAPPDATA ('AndroidWiFiControlSuite/Updates/v'+$version+'-'+$expected.Substring(0,12))
+ Assert-NoLink $cache
+ $exe=Join-Path $cache $asset
+ if(Test-Path -LiteralPath $exe -PathType Leaf){
+  if((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected){throw 'Cached installer differs from the release. No files overwritten.'}
+ }else{
+  # The old updater already asked the user to install v3.0.0. Only fetch
+  # these two immutable release filenames, never an arbitrary/latest URL.
+  $temp=Join-Path $env:TEMP ('AndroidWiFiControl-Migration-'+[guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $temp|Out-Null
+  $download=Join-Path $temp $asset;$sums=Join-Path $temp 'SHA256SUMS.txt'
+  $base='https://github.com/rizetngan/android-wifi-control/releases/download/v3.0.0/'
+  Invoke-WebRequest -UseBasicParsing -Uri ($base+'SHA256SUMS.txt') -OutFile $sums -TimeoutSec 90
+  Invoke-WebRequest -UseBasicParsing -Uri ($base+$asset) -OutFile $download -TimeoutSec 120
+  $null=Test-ReleaseExe $download $sums
+  New-Item -ItemType Directory -Force -Path $cache|Out-Null
+  $staged=Join-Path $cache ('.migration-'+[guid]::NewGuid().ToString('N')+'.tmp')
+  try{
+   [IO.File]::Copy($download,$staged,$false)
+   if((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected){throw 'Staged installer hash mismatch.'}
+   try{[IO.File]::Move($staged,$exe)}catch{if(!(Test-Path -LiteralPath $exe -PathType Leaf) -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected){throw}}
+  }finally{if(Test-Path -LiteralPath $staged){Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue}}
+ }
+ Copy-LegacySettings
+ Start-Process -FilePath $exe -WorkingDirectory $cache
+}catch{
+ $msg="未完成 3.0.0 更新。旧设备与设置未被删除。可重新打开程序重试，或先继续使用已保留的 2.2.0 版。是否先继续使用旧版？`n`n"+$_.Exception.Message
+ if([System.Windows.MessageBox]::Show($msg,'Android WiFi Control 更新','YesNo','Warning') -eq 'Yes'){
+  try{Open-LegacyFallback}catch{[System.Windows.MessageBox]::Show($_.Exception.Message,'无法打开旧版','OK','Error')|Out-Null}
+ }
+}finally{if($temp -and (Test-Path -LiteralPath $temp)){Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}}

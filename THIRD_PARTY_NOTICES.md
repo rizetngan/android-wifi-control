@@ -1,10 +1,8 @@
 # Third-party notices
 
-This repository and its release packages do not include the scrcpy or Android SDK Platform-Tools binaries. Users obtain and install these tools separately from their official sources.
+The project includes a modified scrcpy **server** (5.0.1) for Unicode IME input. The official desktop client and Android SDK Platform-Tools are obtained separately.
 
-| Component | Distribution in this project | Upstream terms |
-| --- | --- | --- |
-| scrcpy | Not bundled; user downloads separately | Apache-2.0; https://github.com/Genymobile/scrcpy/blob/master/LICENSE |
-| Android SDK Platform-Tools (ADB) | Not bundled; user downloads separately | Android SDK terms and notices; https://developer.android.com/studio/terms |
+- scrcpy server: Genymobile and scrcpy contributors, Apache-2.0. [Upstream source at v5.0.1](https://github.com/Genymobile/scrcpy/tree/v5.0.1). See SCRCPY-LICENSE.txt, SCRCPY-IME.patch and SCRCPY-IME-BUILD.md for changes and source build procedure.
+- Android SDK Platform-Tools: [Android SDK terms](https://developer.android.com/studio/terms).
 
-No upstream scrcpy or ADB source code is included in this repository. Their licenses do not change the license of this project's original PowerShell/WPF source.
+The original PowerShell/WPF code remains MPL-2.0.

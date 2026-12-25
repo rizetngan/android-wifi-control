@@ -1,0 +1,10 @@
+out/
+qa-key.p12
+qa-key.pass
+toolchain/
+
+*.p12
+*.jks
+*.keystore
+*.pass
+*.pem

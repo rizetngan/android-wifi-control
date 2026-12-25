@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Android WiFi Control</string>
+    <color name="icon_background">#102840</color>
+</resources>

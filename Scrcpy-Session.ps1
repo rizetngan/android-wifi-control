@@ -2,7 +2,9 @@
  [Parameter(Mandatory=$true)][string]$ScrcpyDir,
  [Parameter(Mandatory=$true)][string]$Transport,
  [Parameter(Mandatory=$true)][string]$Serial,
- [ValidateSet('uhid','sdk')][string]$KeyboardMode='uhid',
+ [ValidateSet('uhid','sdk','native')][string]$KeyboardMode='sdk',
+ [string]$DataDir,
+ [ValidatePattern('^[0-9a-f]{32}$')][string]$PendingLeaseId,
  [switch]$IntegrationTest
 )
 $ErrorActionPreference='Stop'
@@ -10,7 +12,25 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System
 Import-Module (Join-Path $PSScriptRoot 'AndroidControl.psm1') -Force -DisableNameChecking
 $adb=Join-Path $ScrcpyDir 'adb.exe'; $scrcpy=Join-Path $ScrcpyDir 'scrcpy.exe'
 if($Transport -match '["\r\n]' -or $Serial -match '["\r\n]'){throw 'Invalid device identifier'}
-$null=Get-VerifiedAndroidTransport $adb $Transport $Serial
+$verified=Get-VerifiedAndroidTransport $adb $Transport $Serial
+$script:leaseId='';$script:leaseJob=$null;$script:nextLease=[DateTime]::MaxValue
+if($DataDir -and !$IntegrationTest -and $verified.Kind -eq 'TLS'){
+ Import-Module (Join-Path $PSScriptRoot 'Controller.psm1') -Force
+ try{
+  $record=Get-ControllerRecord $DataDir $Serial
+  if($record -and $record.Enrolled){Update-ControllerEndpoint $DataDir $verified @(Get-TlsServices $adb);$stored=Get-StoredPendingControllerLease $DataDir $Serial;$script:leaseId=if($PendingLeaseId){$PendingLeaseId}elseif($stored){$stored.Session}else{New-ControllerId}}
+ }catch{}
+}
+function Start-LeaseMessage([string]$Action){
+ if(!$script:leaseId -or $script:leaseJob){return}
+ $script:leaseJob=Start-Job -ArgumentList (Join-Path $PSScriptRoot 'Controller.psm1'),$DataDir,$Serial,$script:leaseId,$Action -ScriptBlock {
+  param($module,$data,$serial,$id,$action)
+  $ErrorActionPreference='Stop';Import-Module $module -Force
+  $sent=Send-ControllerAction $data $serial $id $action
+  if($action -eq 'WAKE'){Start-Sleep -Milliseconds 500;$sent=(Send-ControllerAction $data $serial $id 'RENEW') -or $sent}
+  if($sent){Set-StoredPendingControllerLease $data $serial $id ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())}
+ }
+}
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -45,7 +65,7 @@ try{$null=[SessionNative]::SetProcessDpiAwarenessContext([IntPtr](-4))}catch{}
     <Button x:Name="Wake" Background="#3169DD" ToolTip="唤醒 / 解锁（系统密码仍需输入）" AutomationProperties.Name="唤醒或解锁">
      <Viewbox Width="19" Height="19"><Canvas Width="24" Height="24"><Path Data="M6,11 L18,11 Q20,11 20,13 L20,20 Q20,22 18,22 L6,22 Q4,22 4,20 L4,13 Q4,11 6,11 M8,11 L8,7 Q8,2 13,2 Q18,2 18,7 M12,15 L12,18" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </Button>
-    <Button x:Name="Keyboard" ToolTip="切换电脑键盘 / 兼容键盘（重开当前投屏）" AutomationProperties.Name="切换键盘模式">
+    <Button x:Name="Keyboard" ToolTip="切换电脑键鼠 / 设备键盘（重开当前投屏）" AutomationProperties.Name="切换键盘模式">
      <Viewbox Width="20" Height="20"><Canvas Width="24" Height="24"><Path Data="M3,5 L21,5 Q22,5 22,7 L22,17 Q22,19 20,19 L4,19 Q2,19 2,17 L2,7 Q2,5 3,5 M6,9 L8,9 M11,9 L13,9 M16,9 L18,9 M6,12 L8,12 M11,12 L13,12 M16,12 L18,12 M7,15 L17,15" Stroke="#E8EDF4" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </Button>
     <Button x:Name="Power" ToolTip="切换亮屏 / 息屏" AutomationProperties.Name="切换屏幕电源">
@@ -62,7 +82,7 @@ try{$null=[SessionNative]::SetProcessDpiAwarenessContext([IntPtr](-4))}catch{}
 '@
 $win=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
 foreach($name in @('Tab','Tools','Wake','Keyboard','Power','Back','Collapse')){Set-Variable -Name $name -Value $win.FindName($name)}
-$script:mode=$KeyboardMode
+$script:mode=Get-KeyboardMode $KeyboardMode
 $script:session=$null
 $script:handle=[IntPtr]::Zero
 $script:overlay=[IntPtr]::Zero
@@ -77,9 +97,14 @@ $script:layoutTestDeadline=[DateTime]::UtcNow.AddSeconds(35)
 $script:layoutTestPassed=$false
 function Start-Session{
  $null=Get-VerifiedAndroidTransport $adb $Transport $Serial
- $script:session=Start-Process -FilePath $scrcpy -WorkingDirectory $ScrcpyDir -ArgumentList ('-s "'+$Transport+'" --keyboard='+$script:mode) -PassThru
+ $spec=Get-ScrcpyLaunchSpec $scrcpy $PSScriptRoot $script:mode
+ $previousServer=$env:SCRCPY_SERVER_PATH
+ try{
+  $env:SCRCPY_SERVER_PATH=$spec.Server
+  $script:session=Start-Process -FilePath $scrcpy -WorkingDirectory $ScrcpyDir -ArgumentList ('-s "'+$Transport+'" '+$spec.Args) -PassThru
+ }finally{$env:SCRCPY_SERVER_PATH=$previousServer}
  $script:handle=[IntPtr]::Zero;$script:startup=[DateTime]::UtcNow
- $Keyboard.ToolTip=if($script:mode -eq 'uhid'){'当前：电脑键盘。点击切换兼容键盘（重新打开此投屏）'}else{'当前：兼容键盘。点击切换电脑键盘（重新打开此投屏）'}
+ $Keyboard.ToolTip='当前：'+$spec.Label+'。点击切换'+$(if($script:mode -eq 'sdk'){'设备键盘'}else{'电脑键鼠'})+'（重新打开此投屏）'
 }
 function Set-Expanded([bool]$value){
  if($script:expanded -eq $value){return}
@@ -128,9 +153,9 @@ $Power.Add_Click({Start-DeviceAction power})
 $Back.Add_Click({Start-DeviceAction back})
 $Keyboard.Add_Click({
  if($script:job -or $script:restart){return}
- $script:mode=if($script:mode -eq 'uhid'){'sdk'}else{'uhid'}
+ $script:mode=if($script:mode -eq 'sdk'){'native'}else{'sdk'}
  $script:restart=$true;$script:startup=[DateTime]::UtcNow
- if(!$script:session.CloseMainWindow()){$script:restart=$false;$script:mode=if($script:mode -eq 'uhid'){'sdk'}else{'uhid'}}
+ if(!$script:session.CloseMainWindow()){$script:restart=$false;$script:mode=if($script:mode -eq 'sdk'){'native'}else{'sdk'}}
 })
 $Tab.Add_Click({Set-Expanded $true;Update-Position})
 $Collapse.Add_Click({Set-Expanded $false;Update-Position})
@@ -149,12 +174,16 @@ $timer.Add_Tick({
    catch{$script:lastActionError=$_.Exception.Message;$Wake.ToolTip='操作未完成，请检查设备连接；'+$_.Exception.Message}
    finally{Remove-Job $script:job -Force;$script:job=$null;foreach($b in @($Wake,$Power,$Back,$Keyboard)){$b.IsEnabled=$true}}
   }
+  if($script:leaseJob -and $script:leaseJob.State -in @('Completed','Failed','Stopped')){Remove-Job $script:leaseJob -Force;$script:leaseJob=$null}
   $script:session.Refresh()
   if($script:session.HasExited){
    if($script:restart){$script:restart=$false;Start-Session;return}
    $win.Close();return
   }
-  if($script:restart){Hide-Toolbar;if([DateTime]::UtcNow -gt $script:startup.AddSeconds(5)){$script:restart=$false;$script:mode=if($script:mode -eq 'uhid'){'sdk'}else{'uhid'}};return}
+  if($script:leaseId -and !$script:leaseJob -and [DateTime]::UtcNow -ge $script:nextLease){
+   Start-LeaseMessage 'RENEW';$script:nextLease=[DateTime]::UtcNow.AddSeconds(45)
+  }
+  if($script:restart){Hide-Toolbar;if([DateTime]::UtcNow -gt $script:startup.AddSeconds(5)){$script:restart=$false;$script:mode=if($script:mode -eq 'sdk'){'native'}else{'sdk'}};return}
   $script:handle=$script:session.MainWindowHandle
   if($IntegrationTest -and [DateTime]::UtcNow -gt $script:layoutTestDeadline){throw 'Layout test timeout'}
   if($script:handle -eq [IntPtr]::Zero){
@@ -205,7 +234,7 @@ $timer.Add_Tick({
     $script:layoutTestStage=6
     $Keyboard.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
    }elseif($script:layoutTestStage -eq 6){
-    if($script:session.Id -eq $script:oldSessionId -or $script:mode -ne 'sdk'){throw 'Keyboard mode did not switch'}
+    if($script:session.Id -eq $script:oldSessionId -or $script:mode -ne 'native'){throw 'Keyboard mode did not switch'}
     Write-Host 'Keyboard mode restart PASS'
     $script:layoutTestStage=7
     $Wake.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
@@ -221,11 +250,14 @@ $timer.Add_Tick({
 })
 $win.Add_Closed({
  $timer.Stop()
+ if($script:leaseJob){Stop-Job $script:leaseJob -ErrorAction SilentlyContinue;Remove-Job $script:leaseJob -Force -ErrorAction SilentlyContinue;$script:leaseJob=$null}
+ if($script:leaseId){try{$null=Send-ControllerAction $DataDir $Serial $script:leaseId 'END';Clear-StoredPendingControllerLease $DataDir $Serial $script:leaseId}catch{};$script:leaseId=''}
  if($script:job){Stop-Job $script:job -ErrorAction SilentlyContinue;Remove-Job $script:job -Force -ErrorAction SilentlyContinue}
  if($script:session -and !$script:session.HasExited){$null=$script:session.CloseMainWindow()}
  [Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown([Windows.Threading.DispatcherPriority]::Background)
 })
 Start-Session
+if($script:leaseId){Start-LeaseMessage 'WAKE';$script:nextLease=[DateTime]::UtcNow.AddSeconds(45)}
 $win.Left=-10000;$win.Top=-10000;$win.Show();$win.Hide()
 $timer.Start()
 [Windows.Threading.Dispatcher]::Run()

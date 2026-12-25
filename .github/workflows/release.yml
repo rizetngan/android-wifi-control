@@ -1,36 +1,35 @@
-name: Release
+name: Windows source checks
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  package:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Package stable release
-        shell: pwsh
+      - name: Verify Windows PowerShell source
+        shell: powershell
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a stable version tag.' }
-          $version = $tag.Substring(1)
-          $source = Get-Content Android-WiFi-Control.ps1 -Raw
-          if (!$source.Contains("appVersion=[version]'$version'")) { throw 'Application version does not match tag.' }
-          $stage = Join-Path $env:RUNNER_TEMP 'android-package'
-          New-Item -ItemType Directory -Path $stage | Out-Null
-          $files = @('Android-WiFi-Control.ps1','AndroidControl.psm1','Scrcpy-Session.ps1','Install-AndroidShortcut.ps1','Start-AndroidControl.bat','Update-AndroidControl.ps1','README.md','README.en.md','LICENSE','THIRD_PARTY_NOTICES.md')
-          foreach ($file in $files) { Copy-Item -LiteralPath $file -Destination $stage }
-          Copy-Item docs -Destination $stage -Recurse
-          $name = "Android-WiFi-Control-$tag-Windows.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $name
-          $hash = (Get-FileHash -Algorithm SHA256 $name).Hash.ToLowerInvariant()
-          "$hash  $name" | Set-Content SHA256SUMS.txt -Encoding ascii
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: false
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          files: |
-            Android-WiFi-Control-*-Windows.zip
-            SHA256SUMS.txt
+          $ErrorActionPreference = 'Stop'
+          & .\tests\Test-Controller.ps1
+          & .\tests\Test-Reconnect.ps1
+          Get-ChildItem -File -Include *.ps1,*.psm1 -Path .\* | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors) { throw ($errors | Out-String) }
+          }
+          if ($env:GITHUB_REF -match '^refs/tags/v(\d+\.\d+\.\d+)$') {
+            $version = $Matches[1]
+            if (!(Get-Content Android-WiFi-Control.ps1 -Raw).Contains("appVersion=[version]'$version'")) { throw 'Version tag does not match Windows source.' }
+            [xml]$manifest = Get-Content android/AndroidManifest.xml -Raw
+            if ($manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android') -ne $version) { throw 'Version tag does not match Android manifest.' }
+          }
+      # Release assets are built and verified by the maintainer with the private
+      # Android signing key. CI never generates a replacement key or republishes
+      # checksums/assets already uploaded to the Release.

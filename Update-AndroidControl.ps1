@@ -1,5 +1,6 @@
-param(
+﻿param(
  [switch]$DownloadOnly,
+ [switch]$SuiteLauncher,
  [string]$InstallDir=(Join-Path $env:LOCALAPPDATA 'Programs\AndroidWiFiControl'),
  [switch]$NoLaunch,
  [string]$Version,
@@ -12,7 +13,7 @@ if($Version -and $Version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version.'}
 $releaseUrl=if($Version){'https://api.github.com/repos/rizetngan/android-wifi-control/releases/tags/v'+$Version}else{'https://api.github.com/repos/rizetngan/android-wifi-control/releases/latest'}
 $release=Invoke-RestMethod -Uri $releaseUrl -Headers $headers -TimeoutSec 30
 if($release.draft -or $release.prerelease -or $release.tag_name -notmatch '^v\d+\.\d+\.\d+$'){throw 'No stable release found.'}
-$name='Android-WiFi-Control-'+$release.tag_name+'-Windows.zip'
+$name=if($SuiteLauncher){'Android-WiFi-Control-'+$release.tag_name+'-Windows.exe'}else{'Android-WiFi-Control-'+$release.tag_name+'-Windows.zip'}
 $asset=@($release.assets|Where-Object name -eq $name)
 $sums=@($release.assets|Where-Object name -eq 'SHA256SUMS.txt')
 if($asset.Count -ne 1 -or $sums.Count -ne 1){throw 'Release package or SHA256SUMS.txt missing.'}
@@ -30,10 +31,23 @@ try{
  if($expected.Count -ne 1 -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[0]){throw 'SHA-256 verification failed.'}
  Write-Host ('Verified '+$release.tag_name+' SHA-256 '+$expected[0])
  if($DownloadOnly){Write-Host ('Downloaded: '+$zip);return}
+ if($SuiteLauncher){
+  if([version]$release.tag_name.TrimStart('v') -le [version]'3.0.0'){throw 'Refusing a downgrade or same-version install.'}
+  if($WaitForPid){Wait-Process -Id $WaitForPid -Timeout 45 -ErrorAction SilentlyContinue;if(Get-Process -Id $WaitForPid -ErrorAction SilentlyContinue){throw 'Application did not exit.'}}
+  # Keep the verified new launcher in a unique local cache. It installs to a new versioned folder and preserves settings.
+  $cache=Join-Path $env:LOCALAPPDATA ('AndroidWiFiControlSuite/Updates/'+$release.tag_name+'-'+$expected[0].Substring(0,12))
+  New-Item -Path $cache -ItemType Directory -Force|Out-Null
+  $exe=Join-Path $cache $name
+  if(Test-Path -LiteralPath $exe){if((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[0]){throw 'Cached update hash mismatch. No files overwritten.'}}
+  else{[IO.File]::Copy($zip,$exe,$false)}
+  if(!$NoLaunch){Start-Process -FilePath $exe}
+  return
+ }
  $stage=Join-Path $temp 'stage'
  Expand-Archive -LiteralPath $zip -DestinationPath $stage
  $files=@('Android-WiFi-Control.ps1','AndroidControl.psm1','Install-AndroidShortcut.ps1','Start-AndroidControl.bat','README.md')
  if([version]$release.tag_name.TrimStart('v') -ge [version]'2.1.0'){$files+= 'Scrcpy-Session.ps1'}
+ if([version]$release.tag_name.TrimStart('v') -ge [version]'2.2.1'){$files+= 'scrcpy-server-ime-5.0.1.jar';$files+='SCRCPY-LICENSE.txt';$files+='SCRCPY-IME.patch';$files+='SCRCPY-IME-BUILD.md'}
  foreach($file in $files){if(!(Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)){throw ('Missing package file: '+$file)}}
  if($WaitForPid){Wait-Process -Id $WaitForPid -Timeout 45 -ErrorAction SilentlyContinue;if(Get-Process -Id $WaitForPid -ErrorAction SilentlyContinue){throw 'Application did not exit.'}}
  if(Test-Path -LiteralPath (Join-Path $stage 'Update-AndroidControl.ps1')){$files+='Update-AndroidControl.ps1'}

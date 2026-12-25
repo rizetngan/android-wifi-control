@@ -19,7 +19,10 @@ if($ScrcpyDir){
  $live|Select-Object Brand,Model,Android,State,Kind|Format-Table
  Write-Host 'Live device metadata PASS'
 }
-Assert ((Get-KeyboardMode 'uhid') -eq 'uhid') 'Physical keyboard default'
+Assert ((Get-KeyboardMode 'uhid') -eq 'sdk') 'Old physical keyboard setting migrates to computer mode'
 Assert ((Get-KeyboardMode 'sdk') -eq 'sdk') 'SDK compatibility mode'
-Assert ((Get-KeyboardMode '') -eq 'uhid') 'Missing mode migration'
+Assert ((Get-KeyboardMode '') -eq 'sdk') 'Missing mode migration'
+Assert ((Get-KeyboardMode 'native') -eq 'native') 'Device keyboard mode'
+$native=Get-ScrcpyLaunchSpec 'unused.exe' $PSScriptRoot 'native'
+Assert ($native.Args -eq '--keyboard=disabled' -and !$native.Server) 'Device keyboard launch'
 Write-Host 'Core tests PASS'

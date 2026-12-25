@@ -11,3 +11,19 @@ config.local.json
 adbkey*
 .env*
 android.local.json
+
+# Android and Windows local build outputs and signing materials
+android/out/
+launcher/payload.zip
+*.p12
+*.jks
+*.keystore
+*.pass
+*.dpapi
+*.pfx
+*.b64
+*.idsig
+*.pem
+release/
+!android/AndroidManifest.xml
+!android/res/**/*.xml
